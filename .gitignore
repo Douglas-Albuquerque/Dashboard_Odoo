@@ -1,0 +1,4 @@
+helpdesk.ticket.csv
+helpdesk.ticket.xlsx
+*.log
+.env
