@@ -2,4 +2,4 @@ helpdesk.ticket.csv
 helpdesk.ticket.xlsx
 *.log
 .env
-dash_env
+dash_env/
