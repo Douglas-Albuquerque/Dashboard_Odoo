@@ -45,3 +45,15 @@ O projeto lê um arquivo `helpdesk.ticket.csv` com, pelo menos, as seguintes col
 - `Horas Totais` [web:41]
 
 As colunas de data devem estar em um formato legível pelo `pandas.to_datetime` (por exemplo, `YYYY-MM-DD HH:MM:SS`). [web:29]
+
+## Coleta automática do CSV (Odoo)
+
+O `helpdesk.ticket.csv` é baixado automaticamente do Odoo por `coletor_odoo.py` (Playwright, sem API), que reproduz o caminho manual: Help Desk → equipe → favorito → lista → selecionar todos → Ação → Exportar (CSV, modelo salvo).
+
+- Agendado no cron às **08:00** e **14:30** via `run_coletor.sh`.
+- Configuração e credenciais no arquivo `.env` (não versionado): `ODOO_URL`, `ODOO_USUARIO`, `ODOO_SENHA`, `ODOO_EQUIPE`, `ODOO_FAVORITO`, `ODOO_MODELO_EXPORTACAO`.
+- O CSV só é substituído se o download vier com as colunas esperadas; o anterior fica em `helpdesk.ticket.csv.bak`.
+- Log em `coletor_odoo.log`. Em caso de falha, um screenshot da tela vai para `logs_coletor/`.
+- Execução manual: `./run_coletor.sh` (ou `./run_coletor.sh --debug` para screenshot de cada etapa).
+
+Na virada do ano, crie no Odoo o favorito do novo ano e atualize `ODOO_FAVORITO` no `.env`.

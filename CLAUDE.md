@@ -4,19 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Visão geral
 
-Dashboard em **Streamlit** (Python) com KPIs de chamados de helpdesk exportados do **Odoo** (`helpdesk.ticket.csv`). É exibido em tela/TV de forma contínua (auto-refresh). Código, UI, nomes de colunas e comentários estão em português — mantenha esse padrão.
+Dashboard em **Streamlit** (Python) com KPIs de chamados de helpdesk exportados do **Odoo** (`helpdesk.ticket.csv`). É exibido em tela/TV de forma contínua (auto-refresh). O CSV é baixado automaticamente do Odoo por web scraping (`coletor_odoo.py`, Playwright). Não há acesso à API do Odoo. Código, UI, nomes de colunas e comentários estão em português — mantenha esse padrão.
 
 ## Comandos
 
 ```bash
 # Ambiente virtual do projeto: env/ (ignorado pelo git)
 source env/bin/activate
-pip install -r requirements-dev.txt   # requirements.txt (streamlit, pandas, numpy, plotly) + pytest
+pip install -r requirements-dev.txt   # requirements.txt (streamlit, pandas, numpy, plotly, playwright, python-dotenv) + pytest
 
 streamlit run dashboard_helpdesk.py
 
 python -m pytest                                   # todos os testes (tests/)
 python -m pytest tests/test_dados.py -k sla        # um teste específico
+
+./run_coletor.sh                                   # coleta o CSV no Odoo agora (o mesmo que o cron roda)
+./run_coletor.sh --debug                           # + screenshot de cada etapa em logs_coletor/
+python -m playwright install chromium              # após recriar o venv
 ```
 
 O `pyproject.toml` só configura o pytest (`pythonpath = ["."]`). Não há linter nem build. O código segue o estilo do Black (linha de 88 colunas).
@@ -41,6 +45,7 @@ Três módulos, em camadas. Só `dashboard_helpdesk.py` desenha tela:
   - `periodo_padrao()` define o período inicial: o mês corrente, limitado ao intervalo do CSV.
   - `aplicar_filtros(df, {coluna: selecionados}, periodo)` trata a opção `"Todos"`; `calcular_kpis()` devolve um dict com os KPIs; `contagem_top()`, `horas_por_usuario()` etc. preparam os DataFrames dos gráficos.
 - **`graficos.py`** — visual: constantes `COR_*`, `CSS_GLOBAL`, `cartao_kpi()` (HTML dos cartões, não `st.metric`), `aplicar_tema_grafico()`, `grafico_barras()` (horizontal ou vertical, com rótulos e tema) e `grafico_linha()`. Todo gráfico novo deve passar por `aplicar_tema_grafico()`, o que essas funções já fazem.
+- **`coletor_odoo.py`** — produz o CSV. Usa Playwright headless contra o Odoo 14 (`odoo.atlantatecnologia.com.br`) e reproduz o caminho manual: login → app Help Desk → cartão da equipe no kanban → favorito → visão lista → selecionar todos (link `a.o_list_select_domain`) → Ação → Exportar → CSV + modelo de exportação salvo (`select.o_exported_lists_select`) → download. Configuração e credenciais ficam no `.env` (gitignored, permissão 600): `ODOO_URL`, `ODOO_USUARIO`, `ODOO_SENHA`, `ODOO_EQUIPE`, `ODOO_FAVORITO`, `ODOO_MODELO_EXPORTACAO`. O download só substitui o `helpdesk.ticket.csv` (via `os.replace`, atômico) depois de validado contra `COLUNAS_OBRIGATORIAS`; o anterior vai para `.bak`. São 3 tentativas, com lock `fcntl` contra execuções simultâneas. O log fica em `coletor_odoo.log`, e um screenshot de erro vai para `logs_coletor/` (pode conter dados do Odoo e não deve ser versionado). O cron do usuário `suporte` roda `run_coletor.sh` às 08:00 e 14:30. O dashboard detecta o arquivo novo sozinho pelo `mtime` na chave do cache.
 - **`dashboard_helpdesk.py`** — tela Streamlit, executada de cima para baixo a cada rerun: sidebar de filtros → KPIs → linhas de gráficos em `st.columns(2)` → exportação CSV → auto-refresh.
 
 Fluxo que exige atenção:
@@ -52,4 +57,10 @@ Fluxo que exige atenção:
 - Valores de estágio são literais em maiúsculas: `"CONCLUÍDO"`, `"CANCELADO"`; qualquer outro estágio conta como "Em Aberto". Gráficos de manutenção filtram `Tarefa == "MANUTENÇÃO REMOTA"`. `Marcadores` representa o contrato.
 - Use `width="stretch"` em `st.plotly_chart`; `use_container_width` está descontinuado na versão instalada do Streamlit.
 - `horas_uteis_entre` roda por linha via `df.apply` (lento). Por isso fica em `preparar_dados()`, chamada só pela função com cache.
-- `helpdesk.ticket.csv` é atualizado externamente (exportação do Odoo) e está no `.gitignore`. Colunas: `Número do Chamado`, `Título`, `Tarefa`, `Usuário Atribuído`, `Projeto`, `Estágio`, `Prioridade`, `Criado em`, `Última Atualização de Estágio`, `SLA Deadline`, `Horas Planejadas`, `Horas Totais`, `Horas Restantes`, `Atrasos`, `Motivo do Chamado`, `Marcadores`; datas em `YYYY-MM-DD HH:MM:SS`.
+- Peculiaridades do Odoo que o coletor já trata:
+  - não use `wait_for_load_state("networkidle")`, porque o longpolling do Odoo nunca deixa a rede ociosa (use `aguardar_odoo()`);
+  - o checkbox do cabeçalho da lista é desenhado por CSS (label de tamanho 0), então o clique vai na célula `th`;
+  - o usuário tem um favorito padrão aplicado ao abrir a tela, que pode fechar o dropdown de Favoritos durante o re-render. Por isso há o retry, e depois a checagem de que só o favorito desejado está ativo.
+- A exportação do Odoo gera linhas de continuação, sem `Número do Chamado`, para campos multivalorados como "Atrasos"; `preparar_dados()` as descarta.
+- O favorito "Chamados 2026" é do ano corrente: na virada do ano é preciso criar o novo no Odoo e atualizar `ODOO_FAVORITO`.
+- `helpdesk.ticket.csv` é gerado pelo coletor e está no `.gitignore`. Colunas: `Número do Chamado`, `Título`, `Tarefa`, `Usuário Atribuído`, `Projeto`, `Estágio`, `Prioridade`, `Criado em`, `Última Atualização de Estágio`, `SLA Deadline`, `Horas Planejadas`, `Horas Totais`, `Horas Restantes`, `Atrasos`, `Motivo do Chamado`, `Marcadores`; datas em `YYYY-MM-DD HH:MM:SS`.

@@ -90,6 +90,21 @@ def test_preparar_dados(df):
     assert df["Mês/Ano"].tolist() == ["2026-11", "2026-11", "2026-10", "2026-11"]
 
 
+def test_preparar_dados_descarta_linhas_de_continuacao():
+    bruto = pd.DataFrame(
+        {
+            "Número do Chamado": ["HT1", None],
+            "Criado em": ["2026-11-09 09:00", None],
+            "Última Atualização de Estágio": ["2026-11-09 10:00", None],
+            "SLA Deadline": [None, None],
+            "Atrasos": ["Atraso na conclusão", "Atraso na validação"],
+        }
+    )
+    df = dados.preparar_dados(bruto)
+    assert df["Número do Chamado"].tolist() == ["HT1"]
+    assert "NaT" not in set(dados.chamados_por_mes(df)["Mês/Ano"])
+
+
 def test_aplicar_filtros_todos_nao_filtra(df):
     assert len(dados.aplicar_filtros(df, {"Prioridade": ["Todos", "Alta"]})) == 4
     assert len(dados.aplicar_filtros(df, {"Prioridade": []})) == 4

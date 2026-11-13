@@ -6,3 +6,7 @@ dash_env/
 env/
 __pycache__/
 .pytest_cache/
+logs_coletor/
+.coletor_odoo.lock
+.helpdesk.ticket.download.csv
+helpdesk.ticket.csv.bak

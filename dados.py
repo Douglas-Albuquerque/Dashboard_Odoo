@@ -102,6 +102,10 @@ def status_sla(ultima_atualizacao, sla_deadline):
 # ===== Carga =====
 def preparar_dados(df):
     """Converte datas e cria as colunas derivadas usadas pelo dashboard."""
+    # Exportação do Odoo gera linhas de continuação (sem Número do Chamado) quando um
+    # campo multivalorado como "Atrasos" tem mais de um valor; não são chamados.
+    if "Número do Chamado" in df.columns:
+        df = df[df["Número do Chamado"].notna()]
     df = df.copy()
     for coluna in ["Criado em", "Última Atualização de Estágio", "SLA Deadline"]:
         df[coluna] = pd.to_datetime(df[coluna], errors="coerce")
