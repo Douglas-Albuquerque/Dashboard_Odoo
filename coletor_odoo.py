@@ -32,8 +32,7 @@ from playwright.sync_api import sync_playwright
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_DESTINO = os.path.join(BASE_DIR, "helpdesk.ticket.csv")
 CSV_BACKUP = CSV_DESTINO + ".bak"
-LOG_PATH = os.path.join(BASE_DIR, "coletor_odoo.log")
-LOCK_PATH = os.path.join(BASE_DIR, ".coletor_odoo.lock")
+from coleta import LOCK_PATH, LOG_PATH  # noqa: E402  (mesmos caminhos que o dashboard lê)
 DIR_DEBUG = os.path.join(BASE_DIR, "logs_coletor")
 
 # Colunas que o dashboard (dados.py) precisa
@@ -310,9 +309,11 @@ def coletar(cfg, debug):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--debug", action="store_true", help="screenshot de cada etapa")
+    parser.add_argument("--origem", default="cron", help="quem disparou (cron, web, manual)")
     args = parser.parse_args()
 
     configurar_log()
+    log.info("Coleta disparada (origem: %s)", args.origem)
     cfg = carregar_config()
 
     with open(LOCK_PATH, "w") as lock:

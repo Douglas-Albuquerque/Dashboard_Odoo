@@ -9,6 +9,7 @@ from datetime import datetime
 
 import streamlit as st
 
+import coleta
 import dados
 import graficos
 
@@ -39,6 +40,38 @@ st.sidebar.header("🔍 Filtros")
 if st.sidebar.button("🔄 Recarregar Dados", type="primary"):
     st.cache_data.clear()
     st.rerun()
+
+# ===== Atualização a partir do Odoo (coleta manual) =====
+ESPERA_INICIO_COLETA_S = 20  # o coletor leva alguns segundos para pegar o lock
+
+
+def secao_coleta_odoo():
+    st.sidebar.caption(
+        f"📅 Dados de {datetime.fromtimestamp(os.path.getmtime(dados.CSV_PATH)):%d/%m/%Y %H:%M}"
+        " · coleta automática às 08:00 e 14:30 (seg–sex)"
+    )
+    recem_disparada = (
+        time.time() - st.session_state.get("coleta_disparada_em", 0) < ESPERA_INICIO_COLETA_S
+    )
+    if coleta.coleta_em_andamento() or recem_disparada:
+        st.sidebar.info("⏳ Coletando do Odoo… (cerca de 30 s). A tela atualiza sozinha ao terminar.")
+        return
+
+    if st.sidebar.button("☁️ Atualizar do Odoo agora", width="stretch"):
+        if coleta.disparar_coleta(origem="web"):
+            st.session_state["coleta_disparada_em"] = time.time()
+        else:
+            st.sidebar.warning("Já existe uma coleta em andamento.")
+        st.rerun()
+
+    resultado = coleta.ultimo_resultado()
+    if resultado and not resultado["ok"]:
+        st.sidebar.error(
+            f"Última coleta falhou ({resultado['quando']:%d/%m %H:%M}): {resultado['mensagem']}"
+        )
+
+
+secao_coleta_odoo()
 
 date_range = st.sidebar.date_input(
     "Período",

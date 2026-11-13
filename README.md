@@ -50,7 +50,8 @@ As colunas de data devem estar em um formato legível pelo `pandas.to_datetime` 
 
 O `helpdesk.ticket.csv` é baixado automaticamente do Odoo por `coletor_odoo.py` (Playwright, sem API), que reproduz o caminho manual: Help Desk → equipe → favorito → lista → selecionar todos → Ação → Exportar (CSV, modelo salvo).
 
-- Agendado no cron às **08:00** e **14:30** via `run_coletor.sh`.
+- Agendado no cron às **08:00** e **14:30**, de segunda a sexta, via `run_coletor.sh`.
+- **Disparo manual pela web:** botão **☁️ Atualizar do Odoo agora** na barra lateral do dashboard. A coleta roda em segundo plano (~30 s) e a tela se atualiza sozinha. A barra lateral mostra a data dos dados e avisa se a última coleta falhou.
 - Configuração e credenciais no arquivo `.env` (não versionado): `ODOO_URL`, `ODOO_USUARIO`, `ODOO_SENHA`, `ODOO_EQUIPE`, `ODOO_FAVORITO`, `ODOO_MODELO_EXPORTACAO`.
 - O CSV só é substituído se o download vier com as colunas esperadas; o anterior fica em `helpdesk.ticket.csv.bak`.
 - Log em `coletor_odoo.log`. Em caso de falha, um screenshot da tela vai para `logs_coletor/`.
