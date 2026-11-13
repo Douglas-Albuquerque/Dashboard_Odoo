@@ -11,40 +11,45 @@ Dashboard em **Streamlit** (Python) com KPIs de chamados de helpdesk exportados 
 ```bash
 # Ambiente virtual do projeto: env/ (ignorado pelo git)
 source env/bin/activate
-pip install -r requirements.txt   # streamlit, pandas, numpy, plotly (sem versões fixadas)
+pip install -r requirements-dev.txt   # requirements.txt (streamlit, pandas, numpy, plotly) + pytest
 
 streamlit run dashboard_helpdesk.py
+
+python -m pytest                                   # todos os testes (tests/)
+python -m pytest tests/test_dados.py -k sla        # um teste específico
 ```
 
-Não há testes, linter ou build configurados. O código parece formatado com Black (linha de 88 colunas).
+O `pyproject.toml` só configura o pytest (`pythonpath = ["."]`). Não há linter nem build. O código segue o estilo do Black (linha de 88 colunas).
 
-Para validar o script sem navegador, use `streamlit.testing.v1.AppTest`. Com o auto-refresh ligado (padrão), `at.run()` entra em loop e estoura o timeout. Rode antes uma cópia temporária com o checkbox em `value=False`, salva na raiz do repo para que `__file__` resolva o CSV e o logo:
+Para validar a tela sem navegador, use `streamlit.testing.v1.AppTest`. Dois cuidados:
+- Com o auto-refresh ligado (padrão), `at.run()` entra em loop e estoura o timeout. Rode uma cópia temporária com o checkbox em `value=False`, salva na raiz do repo para que `__file__` resolva o CSV e o logo.
+- O `AppTest`, ao contrário do `streamlit run`, não põe a pasta do script no `sys.path`, então é preciso `PYTHONPATH=.` para importar `dados`/`graficos`.
 
 ```bash
 sed 's/seg)", value=True)/seg)", value=False)/' dashboard_helpdesk.py > _apptest_tmp.py
-python -c "from streamlit.testing.v1 import AppTest; at=AppTest.from_file('_apptest_tmp.py', default_timeout=120); at.run(); print(list(at.exception), len(at.get('plotly_chart')))"
+PYTHONPATH=. python -c "from streamlit.testing.v1 import AppTest; at=AppTest.from_file('_apptest_tmp.py', default_timeout=120); at.run(); print(list(at.exception), len(at.get('plotly_chart')))"
 rm _apptest_tmp.py
 ```
 
 ## Arquitetura
 
-Tudo está em um único script, `dashboard_helpdesk.py`, executado de cima para baixo pelo Streamlit a cada rerun:
+Três módulos, em camadas. Só `dashboard_helpdesk.py` desenha tela:
 
-1. **CSS global e constantes de cor** (`COR_*`) no topo; `aplicar_tema_grafico()` aplica o tema azul escuro a toda figura Plotly — use-a em qualquer gráfico novo.
-2. **`load_data(mtime)`** (`@st.cache_data`) lê `helpdesk.ticket.csv` do mesmo diretório do script (`CSV_PATH`/`LOGO_PATH` derivados de `__file__`). A data de modificação do arquivo entra na chave do cache, então o CSV só é reprocessado quando muda em disco; "Recarregar Dados" força a limpeza do cache. Colunas derivadas:
-   - `Tempo Resolução (horas)` via `horas_uteis_entre()` — horas úteis seg–sex, 08h–17h (sem feriados), entre `Criado em` e `Última Atualização de Estágio`.
-   - `Mês/Ano`, `Mês`, `Ano`.
-   - `Cumpriu SLA` ∈ {`Sim`, `Não`, `Sem SLA`} comparando `Última Atualização de Estágio` com `SLA Deadline`.
-3. **Filtros na sidebar** (período, estágio, prioridade, usuário). O período padrão é o **mês corrente**, limitado ao intervalo de datas do CSV. Multiselects usam a opção sentinela `"Todos"`.
-4. **Dois DataFrames filtrados**:
-   - `df_filtered` — todos os filtros; alimenta KPIs e quase todos os gráficos.
-   - `df_ano_completo` — mesmos filtros **exceto o de data**; usado só no gráfico "Evolução Mensal" (histórico completo). Ao adicionar um filtro novo, aplique-o nos dois.
-5. **KPIs** renderizados como HTML via `st.markdown(..., unsafe_allow_html=True)` (não `st.metric`), depois linhas de gráficos em `st.columns(2)`.
-6. **Exportação CSV** na sidebar e, por último, o **auto-refresh**: checkbox (ligado por padrão) faz `time.sleep(TIME_SLEEP)` (10 s) + `st.rerun()`. Ele precisa continuar sendo o último bloco do script, porque nada abaixo dele seria renderizado.
+- **`dados.py`** — regras de negócio, sem layout:
+  - `load_data(mtime)` (`@st.cache_data`) lê `helpdesk.ticket.csv` da pasta do módulo (`CSV_PATH`) e chama `preparar_dados()`. A data de modificação do arquivo entra na chave do cache, então o CSV só é reprocessado quando muda em disco; o botão "Recarregar Dados" limpa o cache.
+  - `preparar_dados()` cria `Tempo Resolução (horas)` via `horas_uteis_entre()` (horas úteis seg–sex, 08h–17h, sem feriados, entre `Criado em` e `Última Atualização de Estágio`), `Mês/Ano`/`Mês`/`Ano` e `Cumpriu SLA` ∈ {`Sim`, `Não`, `Sem SLA`} via `status_sla()`.
+  - `periodo_padrao()` define o período inicial: o mês corrente, limitado ao intervalo do CSV.
+  - `aplicar_filtros(df, {coluna: selecionados}, periodo)` trata a opção `"Todos"`; `calcular_kpis()` devolve um dict com os KPIs; `contagem_top()`, `horas_por_usuario()` etc. preparam os DataFrames dos gráficos.
+- **`graficos.py`** — visual: constantes `COR_*`, `CSS_GLOBAL`, `cartao_kpi()` (HTML dos cartões, não `st.metric`), `aplicar_tema_grafico()`, `grafico_barras()` (horizontal ou vertical, com rótulos e tema) e `grafico_linha()`. Todo gráfico novo deve passar por `aplicar_tema_grafico()`, o que essas funções já fazem.
+- **`dashboard_helpdesk.py`** — tela Streamlit, executada de cima para baixo a cada rerun: sidebar de filtros → KPIs → linhas de gráficos em `st.columns(2)` → exportação CSV → auto-refresh.
+
+Fluxo que exige atenção:
+- **Dois DataFrames filtrados:** `df_filtered` (todos os filtros) alimenta KPIs e gráficos; `df_ano_completo` usa os mesmos `filtros_coluna` com `periodo=None` e só serve à "Evolução Mensal" (histórico completo). Filtro novo entra no dict `filtros_coluna` para valer nos dois.
+- **Auto-refresh:** o checkbox (ligado por padrão) faz `time.sleep(TIME_SLEEP)` (10 s) + `st.rerun()`. Precisa continuar sendo o último bloco do script, porque nada abaixo dele seria renderizado.
 
 ## Pontos de atenção
 
 - Valores de estágio são literais em maiúsculas: `"CONCLUÍDO"`, `"CANCELADO"`; qualquer outro estágio conta como "Em Aberto". Gráficos de manutenção filtram `Tarefa == "MANUTENÇÃO REMOTA"`. `Marcadores` representa o contrato.
 - Use `width="stretch"` em `st.plotly_chart`; `use_container_width` está descontinuado na versão instalada do Streamlit.
-- `horas_uteis_entre` roda por linha via `df.apply` (lento). Por isso ela fica dentro da função com cache.
+- `horas_uteis_entre` roda por linha via `df.apply` (lento). Por isso fica em `preparar_dados()`, chamada só pela função com cache.
 - `helpdesk.ticket.csv` é atualizado externamente (exportação do Odoo) e está no `.gitignore`. Colunas: `Número do Chamado`, `Título`, `Tarefa`, `Usuário Atribuído`, `Projeto`, `Estágio`, `Prioridade`, `Criado em`, `Última Atualização de Estágio`, `SLA Deadline`, `Horas Planejadas`, `Horas Totais`, `Horas Restantes`, `Atrasos`, `Motivo do Chamado`, `Marcadores`; datas em `YYYY-MM-DD HH:MM:SS`.

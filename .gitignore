@@ -4,3 +4,5 @@ helpdesk.ticket.xlsx
 .env
 dash_env/
 env/
+__pycache__/
+.pytest_cache/
