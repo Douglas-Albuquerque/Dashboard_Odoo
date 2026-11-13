@@ -3,3 +3,4 @@ helpdesk.ticket.xlsx
 *.log
 .env
 dash_env/
+env/

@@ -21,7 +21,7 @@ COR_PERCENTUAL_CANCELADOS = "#ef4444"
 COR_PERCENTUAL_EM_ABERTO = "#7f7d26"
 TAMANHO_PERCENTUAL = "16px"
 COR_FUNDO_KPI = "#fff"
-#background-image: radial-gradient(circle at center, #284A88 0%, #1F3F6E 50% ,#122440 100%);
+# background-image: radial-gradient(circle at center, #284A88 0%, #1F3F6E 50% ,#122440 100%);
 # CSS customizado
 st.markdown(
     f"""
@@ -59,6 +59,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
 # ===== Função de horas úteis (seg–sex, 08–17) =====
 def horas_uteis_entre(inicio, fim):
     if pd.isna(inicio) or pd.isna(fim):
@@ -70,7 +71,7 @@ def horas_uteis_entre(inicio, fim):
     fim = pd.to_datetime(fim)
 
     hora_ini = 8
-    hora_fim = 17       # se quiser 8h/dia exatos, troque para 16
+    hora_fim = 17  # se quiser 8h/dia exatos, troque para 16
     horas_dia = hora_fim - hora_ini
 
     # Ajustar para dias úteis
@@ -130,17 +131,19 @@ def horas_uteis_entre(inicio, fim):
 
     return horas_primeiro + horas_intermed + horas_ultimo
 
+
 # ===== Carregar dados =====
-def load_data():
-    BASE_DIR = os.path.dirname(__file__)
-    CSV_PATH = os.path.join(BASE_DIR, "helpdesk.ticket.csv")
-    
-    if not os.path.exists(CSV_PATH):
-        st.error(f"❌ Arquivo não encontrado: {CSV_PATH}")
-        st.stop()
-        
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CSV_PATH = os.path.join(BASE_DIR, "helpdesk.ticket.csv")
+LOGO_PATH = os.path.join(BASE_DIR, "logo.png")
+
+
+@st.cache_data(show_spinner=False)
+def load_data(mtime):
+    # `mtime` (data de modificação do CSV) faz parte da chave do cache:
+    # o arquivo só é reprocessado quando muda em disco.
     df = pd.read_csv(CSV_PATH)
-    
+
     # Converter datas
     df["Criado em"] = pd.to_datetime(df["Criado em"], errors="coerce")
     df["Última Atualização de Estágio"] = pd.to_datetime(
@@ -150,9 +153,7 @@ def load_data():
 
     # Tempo de resolução em HORAS ÚTEIS
     df["Tempo Resolução (horas)"] = df.apply(
-        lambda x: horas_uteis_entre(
-            x["Criado em"], x["Última Atualização de Estágio"]
-        ),
+        lambda x: horas_uteis_entre(x["Criado em"], x["Última Atualização de Estágio"]),
         axis=1,
     )
 
@@ -174,6 +175,7 @@ def load_data():
 
     return df
 
+
 # Função para aplicar tema aos gráficos
 def aplicar_tema_grafico(fig):
     fig.update_layout(
@@ -186,7 +188,12 @@ def aplicar_tema_grafico(fig):
     )
     return fig
 
-df = load_data()
+
+if not os.path.exists(CSV_PATH):
+    st.error(f"❌ Arquivo não encontrado: {CSV_PATH}")
+    st.stop()
+
+df = load_data(os.path.getmtime(CSV_PATH))
 
 # ====== FILTRO AUTOMÁTICO PARA MÊS CORRENTE ======
 hoje = datetime.now()
@@ -284,7 +291,7 @@ if "Todos" not in usuario_selecionado and len(usuario_selecionado) > 0:
     ]
 
 # KPIs principais
-st.image("logo.png", width=200)
+st.image(LOGO_PATH, width=200)
 
 col1, col2, col3, col4, col5 = st.columns(5)
 
@@ -366,7 +373,7 @@ with col4:
 
 # KPI 5 - Tempo Médio (horas úteis)
 with col5:
-     st.markdown(
+    st.markdown(
         f"""
         <div style='background-color: {COR_FUNDO_KPI}; padding: 20px; border-radius: 10px; box-shadow: 2px 2px 5px rgba(0,0,0,0.1);'>
             <p style='font-size: 18px; font-weight: 600; color: {COR_TEXTO_KPI}; margin: 0;'>
@@ -379,16 +386,16 @@ with col5:
         """,
         unsafe_allow_html=True,
     )
-    # tempo_texto = f"{tempo_medio:.1f}h" if pd.notna(tempo_medio) else "N/A"
-    # st.markdown(
-    #     f"""
-    #     <div style='background-color: {COR_FUNDO_KPI}; padding: 20px; border-radius: 10px; box-shadow: 2px 2px 5px rgba(0,0,0,0.1);'>
-    #         <p style='font-size: 18px; font-weight: 600; color: {COR_TEXTO_KPI}; margin: 0;'>Tempo Médio de Resolução (horas úteis)</p>
-    #         <h1 style='margin: 10px 0 0 0; font-size: 70px; font-weight: 700; color: {COR_TEXTO_KPI};'>{tempo_texto}</h1>
-    #     </div>
-    #     """,
-    #     unsafe_allow_html=True,
-    # )
+# tempo_texto = f"{tempo_medio:.1f}h" if pd.notna(tempo_medio) else "N/A"
+# st.markdown(
+#     f"""
+#     <div style='background-color: {COR_FUNDO_KPI}; padding: 20px; border-radius: 10px; box-shadow: 2px 2px 5px rgba(0,0,0,0.1);'>
+#         <p style='font-size: 18px; font-weight: 600; color: {COR_TEXTO_KPI}; margin: 0;'>Tempo Médio de Resolução (horas úteis)</p>
+#         <h1 style='margin: 10px 0 0 0; font-size: 70px; font-weight: 700; color: {COR_TEXTO_KPI};'>{tempo_texto}</h1>
+#     </div>
+#     """,
+#     unsafe_allow_html=True,
+# )
 
 # ===== Gráficos (mantidos como estavam) =====
 # Linha 1 - Chamados por Usuário / Top 10 Contratos
@@ -421,7 +428,7 @@ with col1:
     fig4.update_layout(margin=dict(t=80, b=50, l=50, r=50))
 
     fig4 = aplicar_tema_grafico(fig4)
-    st.plotly_chart(fig4, use_container_width=True)
+    st.plotly_chart(fig4, width="stretch")
 
 with col2:
     st.subheader("Top 10 Contratos")
@@ -450,7 +457,7 @@ with col2:
     )
 
     fig_marcadores = aplicar_tema_grafico(fig_marcadores)
-    st.plotly_chart(fig_marcadores, use_container_width=True)
+    st.plotly_chart(fig_marcadores, width="stretch")
 
 # Linha 2 Horas por Usuário / Cumprimento de SLA
 col1, col2 = st.columns(2)
@@ -461,9 +468,7 @@ with col1:
         df_filtered.groupby("Usuário Atribuído")["Horas Totais"].sum().reset_index()
     )
     horas_usuario.columns = ["Usuário", "Horas Totais"]
-    horas_usuario = horas_usuario.sort_values(
-        "Horas Totais", ascending=True
-    ).head(10)
+    horas_usuario = horas_usuario.sort_values("Horas Totais", ascending=True).head(10)
 
     fig_horas = px.bar(
         horas_usuario,
@@ -491,7 +496,7 @@ with col1:
     )
 
     fig_horas = aplicar_tema_grafico(fig_horas)
-    st.plotly_chart(fig_horas, use_container_width=True)
+    st.plotly_chart(fig_horas, width="stretch")
 
 with col2:
     st.subheader("Ranking de Concluídos por Usuário")
@@ -502,9 +507,7 @@ with col2:
         .reset_index()
     )
     concluidos_usuario.columns = ["Usuário", "Quantidade"]
-    concluidos_usuario = concluidos_usuario.sort_values(
-        "Quantidade", ascending=True
-    )
+    concluidos_usuario = concluidos_usuario.sort_values("Quantidade", ascending=True)
     fig_concluidos = px.bar(
         concluidos_usuario,
         x="Quantidade",
@@ -529,7 +532,7 @@ with col2:
         yaxis_title="Usuário",
     )
     fig_concluidos = aplicar_tema_grafico(fig_concluidos)
-    st.plotly_chart(fig_concluidos, use_container_width=True)  
+    st.plotly_chart(fig_concluidos, width="stretch")
 
 # Linha 3: Ranking de Concluídos por Usuário / Chamados por Dia da Semana
 col1, col2 = st.columns(2)
@@ -540,21 +543,21 @@ with col1:
     motivos.columns = ["Motivo", "Quantidade"]
     motivos = motivos.sort_values("Quantidade", ascending=True)
     fig5 = px.bar(
-    motivos,
-    x="Quantidade",
-    y="Motivo",
-    orientation="h",
-    title=" ",
-    text="Quantidade",
+        motivos,
+        x="Quantidade",
+        y="Motivo",
+        orientation="h",
+        title=" ",
+        text="Quantidade",
     )
     fig5.update_traces(
-    marker_color=COR_BARRAS,
-    texttemplate="%{text}",
-    textposition="outside",
-    textfont=dict(size=14, color="white"),
+        marker_color=COR_BARRAS,
+        texttemplate="%{text}",
+        textposition="outside",
+        textfont=dict(size=14, color="white"),
     )
     fig5 = aplicar_tema_grafico(fig5)
-    st.plotly_chart(fig5, use_container_width=True)
+    st.plotly_chart(fig5, width="stretch")
 
 with col2:
     st.subheader("Chamados por Dia da Semana")
@@ -596,7 +599,7 @@ with col2:
     )
 
     fig8 = aplicar_tema_grafico(fig8)
-    st.plotly_chart(fig8, use_container_width=True)
+    st.plotly_chart(fig8, width="stretch")
 
 # Linha 4: Usuários - Manutenção Remota / Contratos - Manutenção Remota
 col1, col2 = st.columns(2)
@@ -635,7 +638,7 @@ with col1:
     )
 
     fig_usuario_manut = aplicar_tema_grafico(fig_usuario_manut)
-    st.plotly_chart(fig_usuario_manut, use_container_width=True)
+    st.plotly_chart(fig_usuario_manut, width="stretch")
 
 with col2:
     st.subheader("Contratos - Manutenção Remota")
@@ -671,7 +674,7 @@ with col2:
     )
 
     fig_contrato_manut = aplicar_tema_grafico(fig_contrato_manut)
-    st.plotly_chart(fig_contrato_manut, use_container_width=True)
+    st.plotly_chart(fig_contrato_manut, width="stretch")
 
 # Linha 5: Evolução Mensal de Chamados
 st.subheader("Evolução Mensal de Chamados")
@@ -699,14 +702,8 @@ fig1.update_layout(
 )
 
 fig1 = aplicar_tema_grafico(fig1)
-st.plotly_chart(fig1, use_container_width=True, key="evolucao_mensal")
+st.plotly_chart(fig1, width="stretch", key="evolucao_mensal")
 
-
-TIME_SLEEP = 10
-
-if st.sidebar.checkbox("🔄 Auto-atualizar (1 seg)", value=True):
-    time.sleep(TIME_SLEEP)
-    st.rerun()
 
 st.sidebar.markdown("---")
 st.sidebar.header("📥 Exportar Dados")
@@ -717,3 +714,10 @@ st.sidebar.download_button(
     file_name=f'helpdesk_filtrado_{datetime.now().strftime("%Y%m%d")}.csv',
     mime="text/csv",
 )
+
+# Auto-refresh deve ficar no FINAL do script: tudo abaixo dele não seria renderizado.
+TIME_SLEEP = 10
+
+if st.sidebar.checkbox(f"🔄 Auto-atualizar ({TIME_SLEEP} seg)", value=True):
+    time.sleep(TIME_SLEEP)
+    st.rerun()
