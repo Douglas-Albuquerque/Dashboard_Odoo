@@ -34,6 +34,7 @@ CSV_DESTINO = os.path.join(BASE_DIR, "helpdesk.ticket.csv")
 CSV_BACKUP = CSV_DESTINO + ".bak"
 from coleta import LOCK_PATH, LOG_PATH  # noqa: E402  (mesmos caminhos que o dashboard lê)
 DIR_DEBUG = os.path.join(BASE_DIR, "logs_coletor")
+RETENCAO_SCREENSHOTS_DIAS = 30  # screenshots podem conter dados do Odoo
 
 # Colunas que o dashboard (dados.py) precisa
 COLUNAS_OBRIGATORIAS = [
@@ -67,6 +68,20 @@ def configurar_log():
     log.addHandler(tela)
 
 
+def limpar_screenshots_antigos(pasta=DIR_DEBUG, dias=RETENCAO_SCREENSHOTS_DIAS):
+    """Apaga screenshots com mais de `dias` dias. Retorna quantos apagou."""
+    if not os.path.isdir(pasta):
+        return 0
+    limite = time.time() - dias * 86400
+    apagados = 0
+    for nome in os.listdir(pasta):
+        caminho = os.path.join(pasta, nome)
+        if nome.endswith(".png") and os.path.getmtime(caminho) < limite:
+            os.remove(caminho)
+            apagados += 1
+    return apagados
+
+
 def carregar_config():
     load_dotenv(os.path.join(BASE_DIR, ".env"))
     chaves = [
@@ -95,7 +110,7 @@ class Coletor:
             self.screenshot(f"{self.passo:02d}")
 
     def screenshot(self, nome):
-        os.makedirs(DIR_DEBUG, exist_ok=True)
+        os.makedirs(DIR_DEBUG, mode=0o700, exist_ok=True)
         caminho = os.path.join(DIR_DEBUG, f"{datetime.now():%Y%m%d_%H%M%S}_{nome}.png")
         try:
             self.page.screenshot(path=caminho, full_page=True)
@@ -314,6 +329,8 @@ def main():
 
     configurar_log()
     log.info("Coleta disparada (origem: %s)", args.origem)
+    if apagados := limpar_screenshots_antigos():
+        log.info("%d screenshot(s) com mais de %d dias apagado(s)", apagados, RETENCAO_SCREENSHOTS_DIAS)
     cfg = carregar_config()
 
     with open(LOCK_PATH, "w") as lock:

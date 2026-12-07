@@ -23,80 +23,66 @@ HORA_FIM_EXPEDIENTE = 17  # se quiser 8h/dia exatos, troque para 16
 
 
 # ===== Horas úteis (seg–sex, 08–17) =====
+# Referência fixa (uma segunda-feira) para contar horas úteis acumuladas.
+_EPOCA = np.datetime64("2000-01-03")
+
+
+def _horas_uteis_acumuladas(datas):
+    """Horas úteis decorridas de _EPOCA até cada data (NaN onde a data falta).
+
+    A diferença entre dois desses valores é o total de horas úteis entre as
+    duas datas, o que evita ajustes caso a caso de fim de semana/expediente.
+    """
+    datas = pd.to_datetime(pd.Series(datas)).reset_index(drop=True)
+    horas_dia = HORA_FIM_EXPEDIENTE - HORA_INICIO_EXPEDIENTE
+    ausente = datas.isna().to_numpy()
+
+    meia_noite = datas.dt.normalize()
+    dias = meia_noite.to_numpy().astype("datetime64[D]")
+    dias = np.where(ausente, _EPOCA, dias)
+
+    dias_uteis_antes = np.busday_count(_EPOCA, dias)
+    hora_do_dia = (datas - meia_noite).dt.total_seconds().to_numpy() / 3600
+    horas_no_dia = np.clip(hora_do_dia - HORA_INICIO_EXPEDIENTE, 0, horas_dia)
+    horas_no_dia = np.where(np.is_busday(dias), horas_no_dia, 0.0)
+
+    acumuladas = dias_uteis_antes * horas_dia + horas_no_dia
+    return np.where(ausente, np.nan, acumuladas)
+
+
+def horas_uteis_serie(inicio, fim):
+    """Horas úteis entre `inicio` e `fim` (vetorizado). 0 se fim <= início."""
+    return np.maximum(_horas_uteis_acumuladas(fim) - _horas_uteis_acumuladas(inicio), 0.0)
+
+
 def horas_uteis_entre(inicio, fim):
-    if pd.isna(inicio) or pd.isna(fim):
-        return np.nan
-    if fim <= inicio:
-        return 0.0
-
-    inicio = pd.to_datetime(inicio)
-    fim = pd.to_datetime(fim)
-
-    hora_ini = HORA_INICIO_EXPEDIENTE
-    hora_fim = HORA_FIM_EXPEDIENTE
-    horas_dia = hora_fim - hora_ini
-
-    # Ajustar para dias úteis
-    while inicio.weekday() >= 5:
-        inicio = (inicio + pd.Timedelta(days=1)).replace(
-            hour=hora_ini, minute=0, second=0, microsecond=0
-        )
-    while fim.weekday() >= 5:
-        fim = (fim - pd.Timedelta(days=1)).replace(
-            hour=hora_fim, minute=0, second=0, microsecond=0
-        )
-
-    if fim <= inicio:
-        return 0.0
-
-    # Ajustar início para dentro do horário comercial
-    if inicio.hour < hora_ini:
-        inicio = inicio.replace(hour=hora_ini, minute=0, second=0, microsecond=0)
-    elif inicio.hour >= hora_fim:
-        inicio = (inicio + pd.Timedelta(days=1)).replace(
-            hour=hora_ini, minute=0, second=0, microsecond=0
-        )
-
-    # Ajustar fim para dentro do horário comercial
-    if fim.hour >= hora_fim:
-        fim = fim.replace(hour=hora_fim, minute=0, second=0, microsecond=0)
-    elif fim.hour < hora_ini:
-        fim = (fim - pd.Timedelta(days=1)).replace(
-            hour=hora_fim, minute=0, second=0, microsecond=0
-        )
-
-    if fim <= inicio:
-        return 0.0
-
-    # Mesmo dia útil
-    if inicio.date() == fim.date():
-        return max(0.0, (fim - inicio).total_seconds() / 3600)
-
-    # Primeiro dia
-    primeiro_fim = inicio.replace(hour=hora_fim, minute=0, second=0, microsecond=0)
-    horas_primeiro = max(0.0, (primeiro_fim - inicio).total_seconds() / 3600)
-
-    # Último dia
-    ultimo_ini = fim.replace(hour=hora_ini, minute=0, second=0, microsecond=0)
-    horas_ultimo = max(0.0, (fim - ultimo_ini).total_seconds() / 3600)
-
-    # Dias cheios intermediários
-    dia = (inicio + pd.Timedelta(days=1)).date()
-    fim_dia = (fim - pd.Timedelta(days=1)).date()
-    dias_cheios = 0
-    while dia <= fim_dia:
-        if pd.Timestamp(dia).weekday() < 5:
-            dias_cheios += 1
-        dia += pd.Timedelta(days=1)
-
-    return horas_primeiro + dias_cheios * horas_dia + horas_ultimo
+    """Versão escalar de horas_uteis_serie."""
+    return float(horas_uteis_serie([inicio], [fim])[0])
 
 
-def status_sla(ultima_atualizacao, sla_deadline):
-    """'Sim' se encerrou até o prazo, 'Não' se passou, 'Sem SLA' se não há prazo."""
-    if pd.isna(sla_deadline):
-        return "Sem SLA"
-    return "Sim" if ultima_atualizacao <= sla_deadline else "Não"
+# ===== SLA =====
+SLA_SIM = "Sim"
+SLA_NAO = "Não"
+SLA_SEM = "Sem SLA"
+SLA_EM_ABERTO = "Em aberto"
+
+
+def classificar_sla(estagio, ultima_atualizacao, sla_deadline):
+    """Situação de SLA por chamado (vetorizado).
+
+    'Sem SLA' se não há prazo; 'Em aberto' se o chamado ainda não foi encerrado
+    (a última mudança de estágio não diz quando ele terminou); senão 'Sim' se
+    encerrou até o prazo e 'Não' se passou.
+    """
+    estagio = pd.Series(estagio).reset_index(drop=True)
+    ultima = pd.to_datetime(pd.Series(ultima_atualizacao)).reset_index(drop=True)
+    prazo = pd.to_datetime(pd.Series(sla_deadline)).reset_index(drop=True)
+    encerrado = estagio.isin([ESTAGIO_CONCLUIDO, ESTAGIO_CANCELADO])
+    return np.select(
+        [prazo.isna(), ~encerrado, ultima <= prazo],
+        [SLA_SEM, SLA_EM_ABERTO, SLA_SIM],
+        default=SLA_NAO,
+    )
 
 
 # ===== Carga =====
@@ -111,23 +97,22 @@ def preparar_dados(df):
         df[coluna] = pd.to_datetime(df[coluna], errors="coerce")
 
     # Tempo de resolução em HORAS ÚTEIS
-    df["Tempo Resolução (horas)"] = df.apply(
-        lambda x: horas_uteis_entre(x["Criado em"], x["Última Atualização de Estágio"]),
-        axis=1,
+    df["Tempo Resolução (horas)"] = horas_uteis_serie(
+        df["Criado em"], df["Última Atualização de Estágio"]
     )
 
     df["Mês/Ano"] = df["Criado em"].dt.to_period("M").astype(str)
     df["Mês"] = df["Criado em"].dt.month_name()
     df["Ano"] = df["Criado em"].dt.year
 
-    df["Cumpriu SLA"] = df.apply(
-        lambda x: status_sla(x["Última Atualização de Estágio"], x["SLA Deadline"]),
-        axis=1,
+    df["Cumpriu SLA"] = classificar_sla(
+        df["Estágio"], df["Última Atualização de Estágio"], df["SLA Deadline"]
     )
     return df
 
 
-@st.cache_data(show_spinner=False)
+# max_entries=1: cada CSV novo descarta o anterior da memória.
+@st.cache_data(show_spinner=False, max_entries=1)
 def load_data(mtime):
     # `mtime` (data de modificação do CSV) faz parte da chave do cache:
     # o arquivo só é reprocessado quando muda em disco.
@@ -180,15 +165,21 @@ def aplicar_filtros(df, filtros_coluna, periodo=None):
 
 
 # ===== KPIs =====
-def calcular_kpis(df):
+def calcular_kpis(df, agora=None):
+    """KPIs do recorte. `agora` (padrão: hora atual) define o que é SLA vencido."""
+    agora = pd.Timestamp(agora or datetime.now())
     total = len(df)
     concluidos = int((df["Estágio"] == ESTAGIO_CONCLUIDO).sum())
     cancelados = int((df["Estágio"] == ESTAGIO_CANCELADO).sum())
-    em_aberto = int((~df["Estágio"].isin([ESTAGIO_CONCLUIDO, ESTAGIO_CANCELADO])).sum())
+    aberto = ~df["Estágio"].isin([ESTAGIO_CONCLUIDO, ESTAGIO_CANCELADO])
+    em_aberto = int(aberto.sum())
+    # Ainda em aberto e com o prazo já estourado (calculado aqui, não no cache,
+    # porque depende da hora atual)
+    sla_vencido = int((aberto & (df["SLA Deadline"] < agora)).sum())
 
-    # SLA considera só chamados com SLA definido (Sim/Não)
-    sla_validos = df[df["Cumpriu SLA"].isin(["Sim", "Não"])]
-    dentro_sla = int((sla_validos["Cumpriu SLA"] == "Sim").sum())
+    # SLA considera só chamados encerrados com SLA definido (Sim/Não)
+    sla_validos = df[df["Cumpriu SLA"].isin([SLA_SIM, SLA_NAO])]
+    dentro_sla = int((sla_validos["Cumpriu SLA"] == SLA_SIM).sum())
 
     def perc(parte, todo):
         return (parte / todo * 100) if todo > 0 else 0
@@ -202,6 +193,7 @@ def calcular_kpis(df):
         "perc_concluidos": perc(concluidos, total),
         "perc_cancelados": perc(cancelados, total),
         "perc_dentro_sla": perc(dentro_sla, len(sla_validos)),
+        "sla_vencido_em_aberto": sla_vencido,
         "tempo_medio_horas": df[df["Estágio"] == ESTAGIO_CONCLUIDO][
             "Tempo Resolução (horas)"
         ].mean(),
@@ -234,3 +226,22 @@ def chamados_por_dia_semana(df):
 
 def chamados_por_mes(df):
     return df.groupby("Mês/Ano").size().reset_index(name="Quantidade")
+
+
+# ===== Exportação =====
+# Texto que o Excel/LibreOffice interpretaria como fórmula ("CSV injection").
+_INICIO_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_para_exportar(df):
+    """CSV (bytes UTF-8 com BOM, para o Excel acertar os acentos) do DataFrame.
+
+    Células de texto que começam como fórmula ganham um apóstrofo na frente, para
+    serem abertas como texto e não executadas.
+    """
+    df = df.copy()
+    for coluna in df.select_dtypes(include=["object", "string"]).columns:
+        df[coluna] = df[coluna].map(
+            lambda v: "'" + v if isinstance(v, str) and v.startswith(_INICIO_FORMULA) else v
+        )
+    return df.to_csv(index=False).encode("utf-8-sig")

@@ -1,0 +1,29 @@
+# Lido pelo `streamlit run` a partir da pasta de trabalho (WorkingDirectory do serviço).
+# Opções de linha de comando (--server.*) têm prioridade sobre este arquivo: o
+# serviço não deve passar nenhuma (ver deploy/odoo-dash.service).
+
+[server]
+# Aberto na rede, sem login (acesso direto: http://<ip>:8510), por decisão de uso.
+address = "0.0.0.0"
+port = 8510
+headless = true
+# Padrões do Streamlit, fixados aqui para não serem desligados por engano.
+enableXsrfProtection = true
+enableCORS = true
+
+[client]
+# Quem olha a tela não vê stack trace nem caminhos internos; o erro vai para o log.
+showErrorDetails = "none"
+# Esconde o menu de desenvolvedor (rerun, configurações, "deploy").
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# Tema escuro com as cores de graficos.py (PAGINA, SUPERFICIE, TEXTO, COR_SERIE).
+base = "dark"
+primaryColor = "#519CED"
+backgroundColor = "#0B1A30"
+secondaryBackgroundColor = "#132A4C"
+textColor = "#EEF2F8"

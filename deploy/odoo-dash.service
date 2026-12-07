@@ -1,0 +1,32 @@
+# Cópia versionada de /etc/systemd/system/odoo-dash.service.
+# Instalar:  sudo cp deploy/odoo-dash.service /etc/systemd/system/ \
+#            && sudo systemctl daemon-reload && sudo systemctl restart odoo-dash
+#
+# Endereço, porta e caminho (/helpdesk) vêm de .streamlit/config.toml; não passe
+# --server.* aqui, porque a linha de comando tem prioridade sobre o arquivo.
+[Unit]
+Description=Dashboard Helpdesk Streamlit
+After=network.target
+
+[Service]
+User=suporte
+WorkingDirectory=/home/suporte/helpdesk_dash
+ExecStart=/home/suporte/helpdesk_dash/env/bin/streamlit run dashboard_helpdesk.py
+Restart=always
+RestartSec=5
+
+# Arquivos criados pelo dashboard e pela coleta disparada por ele: sem leitura para outros.
+UMask=0027
+# Endurecimento leve. A coleta (Chromium do Playwright) roda dentro deste serviço
+# quando disparada pelo botão, então nada aqui pode impedir o navegador:
+# sem ProtectHome/ProtectSystem=strict (o Playwright usa ~/.cache e o venv).
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

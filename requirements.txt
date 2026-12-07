@@ -1,6 +1,8 @@
-streamlit
-pandas
-numpy
-plotly
-playwright
-python-dotenv
+# Versões fixas (as que estão em produção). Para atualizar: teste no venv, rode
+# pytest + AppTest e só então mude aqui.
+streamlit==1.65.0
+pandas==2.3.3
+numpy==2.2.6
+plotly==7.1.0
+playwright==1.65.1
+python-dotenv==1.2.4
